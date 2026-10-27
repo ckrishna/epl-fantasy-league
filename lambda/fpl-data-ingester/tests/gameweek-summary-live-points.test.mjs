@@ -207,3 +207,53 @@ test('a settled prior-week total is preserved when this week is still live', asy
     dynamoMock.restore();
   }
 });
+
+// ---- Settled gameweeks use FPL's own number (found live 2026-10-27, GW8) ----
+// "Boltzman" showed 30 here vs FPL's official 38 (and 499 vs 507 total, one rank place
+// off). The 04:00 nightly run HAD FPL's final entry_history (points 38) but overwrote it
+// with the live-computed sum, which can't see automatic substitutions or vice-captain
+// promotion. For a FINISHED gameweek FPL's own figure is authoritative; the live sum is
+// only for a gameweek still being played (entry_history lags there).
+
+test('[settled gameweek] a finished gameweek uses FPL\'s entry_history points/total, not the live-computed approximation', async () => {
+  const fetchMock = installFetchMock((url) => {
+    // Mid-season at GW2 => GW1 is finished, GW2 is current.
+    if (url.includes('bootstrap-static')) return jsonResponse(buildBootstrapStatic({ events: buildMidSeasonEvents(2, 38), elements: [] }));
+    if (url.includes('leagues-classic')) return jsonResponse({ standings: { results: [SAMPLE_MANAGER] } });
+    // Live-computed sum for GW1 would be 30 (starter 30 pts); FPL's own rollup says 38
+    // (an auto-substituted bench player's 8 points that the live sum can't see).
+    if (url.includes('/event/1/live/')) return liveStatsResponse({ 26: 15 }); // captain 15 x2 = 30
+    if (url.includes('/event/2/live/')) return liveStatsResponse({ 26: 15 });
+    if (url.includes('/picks/1') || url.includes('/event/1/picks')) {
+      return picksResponse(
+        [{ element: 26, position: 9, multiplier: 2, is_captain: true, is_vice_captain: false }],
+        { points: 38, total_points: 507 }
+      );
+    }
+    if (url.includes('/picks/')) {
+      // GW2 (still current): FPL's entry_history lags at 0, live sum applies.
+      return picksResponse(
+        [{ element: 26, position: 9, multiplier: 2, is_captain: true, is_vice_captain: false }],
+        { points: 0, total_points: 507 }
+      );
+    }
+    return null;
+  });
+  const dynamoMock = installIngesterDynamoMock({ currentSeason: '2025/26' });
+
+  try {
+    await handler({});
+    const gw1Write = dynamoMock.gameweekWrites.find((w) => w.gameweek === 1);
+    assert.ok(gw1Write, 'expected a fpl_entry_gameweek row for GW1');
+    assert.strictEqual(gw1Write.points_this_week, 38, 'finished GW should use FPL\'s official 38, not our live-computed 30');
+    assert.strictEqual(gw1Write.points_total, 507, 'season total should be FPL\'s own too');
+
+    // The still-current gameweek must keep the live-computed behavior.
+    const gw2Write = dynamoMock.gameweekWrites.find((w) => w.gameweek === 2);
+    assert.ok(gw2Write, 'expected a fpl_entry_gameweek row for GW2');
+    assert.strictEqual(gw2Write.points_this_week, 30, 'current GW should still use the live-computed sum while entry_history lags');
+  } finally {
+    fetchMock.restore();
+    dynamoMock.restore();
+  }
+});

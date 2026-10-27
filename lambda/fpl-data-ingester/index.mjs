@@ -458,9 +458,24 @@ async function storeGameweekSummary(manager, picksData, gw, season, livePoints =
   // captain instead of doubling -- both already handled correctly in
   // handleManagerSquad, just missing here until now.
   const captainMultiplier = activeChip === '3xc' ? 3 : 2;
-  const pointsThisWeek = picksData.picks
+  const liveComputedPoints = picksData.picks
     .filter((p) => activeChip === 'bboost' || p.position <= 11)
     .reduce((sum, p) => sum + (livePoints.get(p.element) ?? 0) * (p.is_captain ? captainMultiplier : 1), 0);
+
+  // Once FPL has marked the gameweek finished AND rolled this entry's own score up
+  // (entry_history.points > 0), FPL's number is authoritative and ours is only an
+  // approximation -- the live-computed sum above can't see automatic substitutions
+  // (a benched player coming on for a starter who never played) or vice-captain
+  // promotion, and its provisional bonus can differ from the final bonus. Found
+  // 2026-10-27 (GW8): at the 04:00 nightly run FPL's entry_history already held the
+  // official 38 for "Boltzman", but this function overwrote it with its own 30 --
+  // standings sat 8 points (and one rank place) off the official table until the next
+  // gameweek, because the settled week was never re-read from FPL after the live
+  // approximation replaced it. Live-computing is still right DURING a gameweek (that's
+  // what the comment above is about: entry_history lags there), so this only switches
+  // to FPL's value for finished gameweeks.
+  const fplSettled = gw.finished === true && (entryHistory.points || 0) > 0;
+  const pointsThisWeek = fplSettled ? entryHistory.points : liveComputedPoints;
 
   // total_points (season cumulative) has the same lag baked in, since it's just
   // "previous total + this week's points" on FPL's side. Patched the same way: drop
