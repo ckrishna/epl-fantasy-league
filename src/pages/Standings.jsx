@@ -19,7 +19,9 @@ import '../styles/Standings.css';
 // has the context to make sense.
 function MoneyBadge({ amount, onClick }) {
   if (typeof amount !== 'number') return null;
-  const rounded = Math.round(amount);
+  // Whole dollars when exact, otherwise cents (e.g. $11.67) so the badge always
+  // matches the line items and total shown in the breakdown modal.
+  const rounded = Math.round(amount * 100) / 100;
   const style = rounded > 0 ? 'money-badge-positive' : 'money-badge-zero';
   return (
     <button
@@ -28,7 +30,7 @@ function MoneyBadge({ amount, onClick }) {
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       title="See how this was calculated"
     >
-      {rounded > 0 ? `+$${rounded}` : '$0'}
+      {rounded > 0 ? `+$${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)}` : '$0'}
     </button>
   );
 }
@@ -123,7 +125,7 @@ function MoneyBreakdownModal({ teamName, managerName, finance, onClose }) {
   // rendered anywhere in this UI anymore.
   const items = consolidateLineItems(sortLineItems(finance.breakdown || []).filter((i) => i.type !== 'buy_in'));
   const hasReassigned = items.some((i) => i.type === 'gw_reassigned' || i.type === 'gw_reassigned_group');
-  const totalWon = Math.round(finance.totalWon);
+  const totalWon = Math.round(finance.totalWon * 100) / 100;
   return (
     <div className="money-breakdown-overlay" onClick={onClose}>
       <div className="money-breakdown-modal" onClick={(e) => e.stopPropagation()}>
@@ -158,7 +160,7 @@ function MoneyBreakdownModal({ teamName, managerName, finance, onClose }) {
             view) -- always matches the badge the person just clicked. */}
         <div className="money-breakdown-net-row">
           <span>Total winnings</span>
-          <span className="money-breakdown-amount-positive">+${Math.abs(totalWon)}</span>
+          <span className="money-breakdown-amount-positive">+${Math.abs(totalWon).toFixed(2)}</span>
         </div>
 
         {hasReassigned && (
